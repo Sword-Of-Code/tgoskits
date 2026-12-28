@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RK3576 NPU 推理测试过程</title>
+<style>
+  :root{
+    --bg:#0f1420; --panel:#161d2d; --panel2:#1c2538; --line:#2a3550;
+    --text:#e6ebf5; --muted:#9aa6bf; --accent:#4f9dff; --green:#3ccf91;
+    --orange:#ffad42; --purple:#b48cff; --red:#ff6b7a; --cyan:#3fd0e0;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font:16px/1.65 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  nav{position:sticky;top:0;z-index:9;background:rgba(15,20,32,.92);backdrop-filter:blur(6px);
+    border-bottom:1px solid var(--line);display:flex;gap:4px;flex-wrap:wrap;padding:8px 20px}
+  nav a{color:var(--muted);text-decoration:none;font-size:13px;padding:4px 10px;border-radius:6px}
+  nav a:hover{background:var(--panel2);color:var(--text)}
+  main{max-width:1120px;margin:0 auto;padding:0 24px 80px}
+  section{padding:56px 0 8px;border-bottom:1px dashed var(--line)}
+  section:last-child{border-bottom:none}
+  h1{font-size:38px;margin:0 0 8px;letter-spacing:.5px}
+  h2{font-size:26px;margin:0 0 18px;display:flex;align-items:center;gap:12px}
+  h2 .no{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:9px;
+    background:var(--accent);color:#fff;font-size:17px}
+  h3{font-size:18px;margin:26px 0 10px;color:var(--cyan)}
+  p{margin:8px 0}
+  .muted{color:var(--muted)}
+  code,.mono{font-family:"JetBrains Mono","Cascadia Code",Consolas,monospace;font-size:.92em}
+  code{background:var(--panel2);padding:1px 6px;border-radius:4px;color:#ffd58a}
+  pre{background:#0a0e17;border:1px solid var(--line);border-radius:10px;padding:14px 16px;
+    overflow:auto;font-size:13.5px;line-height:1.55;margin:10px 0}
+  pre code{background:none;padding:0;color:#cfe1ff}
+  .hero{padding:64px 0 36px}
+  .tags{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+  .tag{border:1px solid var(--line);background:var(--panel);padding:4px 12px;border-radius:99px;font-size:13px;color:var(--muted)}
+  .grid{display:grid;gap:16px}
+  .g2{grid-template-columns:repeat(2,1fr)} .g3{grid-template-columns:repeat(3,1fr)} .g4{grid-template-columns:repeat(4,1fr)}
+  @media(max-width:860px){.g2,.g3,.g4{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+  .card h4{margin:0 0 6px;font-size:15px}
+  .kpi{text-align:center}
+  .kpi .v{font-size:30px;font-weight:700}
+  .kpi .l{font-size:13px;color:var(--muted)}
+  .kpi .s{font-size:12px;color:var(--muted);margin-top:2px}
+  table{width:100%;border-collapse:collapse;margin:10px 0;font-size:14.5px}
+  th,td{border-bottom:1px solid var(--line);padding:9px 10px;text-align:left;vertical-align:top}
+  th{background:var(--panel2);color:var(--muted);font-weight:600;font-size:13px}
+  tr:hover td{background:rgba(79,157,255,.05)}
+  .note{border-left:4px solid var(--orange);background:rgba(255,173,66,.08);padding:10px 14px;border-radius:0 8px 8px 0;margin:12px 0;font-size:14.5px}
+  .ok{border-left-color:var(--green);background:rgba(60,207,145,.08)}
+  .bad{border-left-color:var(--red);background:rgba(255,107,122,.08)}
+  .pill{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;margin-left:4px;vertical-align:middle}
+  .p-real{background:rgba(60,207,145,.18);color:var(--green)}
+  .p-est{background:rgba(255,173,66,.18);color:var(--orange)}
+  /* flow */
+  .flow{display:flex;flex-direction:column;gap:0;align-items:stretch}
+  .step{display:grid;grid-template-columns:200px 1fr;gap:14px;align-items:start;background:var(--panel);
+    border:1px solid var(--line);border-radius:10px;padding:12px 16px}
+  .step .fn{font-family:Consolas,monospace;color:var(--accent);font-weight:600}
+  .arrow{text-align:center;color:var(--muted);font-size:18px;line-height:22px}
+  .step.loop{border-color:var(--purple);background:rgba(180,140,255,.07)}
+  .step.loop .fn{color:var(--purple)}
+  @media(max-width:860px){.step{grid-template-columns:1fr}}
+  /* timeline */
+  .tl{margin:22px 0 8px}
+  .bar{display:flex;height:58px;border-radius:10px;overflow:hidden;border:1px solid var(--line)}
+  .seg{display:flex;flex-direction:column;justify-content:center;align-items:center;color:#0b0f18;font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden}
+  .seg small{font-weight:500;font-size:12px}
+  .s-in{background:var(--orange)} .s-run{background:var(--accent)} .s-get{background:var(--green)}
+  .ticks{display:flex;font-family:Consolas,monospace;font-size:12px;color:var(--muted);margin-top:6px}
+  .ticks span{flex:0 0 auto}
+  .brace{margin-top:10px;border:2px solid var(--purple);border-top:none;height:14px;border-radius:0 0 10px 10px}
+  .brace-l{text-align:center;color:var(--purple);font-size:13px;margin-top:4px}
+  /* dataflow */
+  .df{display:grid;grid-template-columns:repeat(7,auto);align-items:center;gap:8px;justify-content:center;margin:16px 0}
+  .df .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;text-align:center;font-size:13.5px;min-width:120px}
+  .df .box b{display:block;font-size:14px}
+  .df .op{text-align:center;font-size:12px;color:var(--muted)}
+  .df .op .a{font-size:20px;color:var(--text)}
+  .cpu{border-color:var(--orange)!important} .npu{border-color:var(--accent)!important}
+  @media(max-width:960px){.df{grid-template-columns:1fr}}
+  /* layout demo */
+  .cells{display:flex;flex-wrap:wrap;gap:3px;margin:6px 0 2px}
+  .cell{width:46px;height:30px;border-radius:4px;display:grid;place-items:center;font-family:Consolas,monospace;font-size:11.5px;color:#0b0f18;font-weight:700}
+  .c0{background:#ff8a8a}.c1{background:#8ad18a}.c2{background:#8ab6ff}.c3{background:#ffd27a}.pad{background:#3a4560;color:#9aa6bf}
+  .gap{width:14px}
+  .lbl{font-family:Consolas,monospace;font-size:13px;color:var(--muted);margin-top:10px}
+  footer{max-width:1120px;margin:0 auto;padding:20px 24px 50px;color:var(--muted);font-size:13px}
+  a{color:var(--accent)}
+  .xlink{margin-top:18px;font-size:15px}
+</style>
+</head>
+<body>
+<nav>
+  <a href="#overview">概览</a><a href="#infer">一次推理</a><a href="#dataflow">数据流</a><a href="#tensor">张量属性</a><a href="#layout">NC1HWC2</a>
+  <a href="#typefmt">type / fmt</a><a href="#warmup">warm-up</a><a href="#report">输出解读</a><a href="#concurrent">并发测试</a>
+  <a href="rk3576-npu-perf-tennis.html">→ 性能测试（tennis）</a>
+</nav>
+<main>
+
+<section class="hero" id="overview">
+  <h1>RK3576 NPU 推理测试过程</h1>
+  <p class="muted" style="font-size:18px"><code>rknn-bench</code> 的一次推理怎么走、数据在哪里转换、每个输出字段是什么意思</p>
+  <div class="tags">
+    <span class="tag">模型：tennis-rk3576.rknn</span>
+    <span class="tag">运行时：librknnrt.so 2.3.2</span>
+    <span class="tag">程序：apps/starry/rk3576-rknn-performance/bench/src/main.rs</span>
+  </div>
+  <p class="xlink">实测数据和结论，见另一页：<a href="rk3576-npu-perf-tennis.html">RK3576 NPU 推理性能测试（tennis-rk3576）→</a></p>
+</section>
+
+<section id="infer">
+  <h2><span class="no">1</span>一次 infer() 的时间线</h2>
+  <p>四个时间戳都来自 <code>CLOCK_MONOTONIC</code>（纳秒，所有进程共用同一时钟，所以并发时可以对齐比较）。</p>
+  <div class="tl">
+    <div class="bar">
+      <div class="seg s-in"  style="flex:38.3">inputs_set<small>≈ 38.3 ms（推算）</small></div>
+      <div class="seg s-run" style="flex:27.8">rknn_run<small>27.8 ms</small></div>
+      <div class="seg s-get" style="flex:20">get + hash + release<small>20.0 ms</small></div>
+    </div>
+    <div class="ticks">
+      <span style="flex:38">start</span><span style="flex:27.8">submitted</span><span style="flex:20">done</span><span>end</span>
+    </div>
+    <div class="brace"></div>
+    <div class="brace-l">latency = end − start = 86.1 ms（p50）　｜　之后才查询 PERF_RUN，不计入 latency</div>
+  </div>
+<pre><code>start ── rknn_inputs_set ── submitted ── rknn_run(阻塞) ── done ── outputs_get + FNV hash + outputs_release ── end ── query(PERF_RUN)
+         └─── 没有单独打印 ───┘           └──── run ────┘          └─────────────── get ───────────────┘
+└──────────────────────────────────── latency = end − start ────────────────────────────────────┘</code></pre>
+  <table>
+    <tr><th>统计项</th><th>计算方式</th><th>说明</th></tr>
+    <tr><td><code>run</code></td><td>mean(done − submitted)</td><td><code>rknn_run</code> 阻塞调用的墙钟时间</td></tr>
+    <tr><td><code>get</code></td><td>mean(end − done)</td><td>注意：<b>包含 bench 自己算的 hash</b>，不只是 outputs_get</td></tr>
+    <tr><td><code>npu</code></td><td>mean(PERF_RUN.run_duration) × 1000</td><td>驱动报告的 NPU 硬件运行时间（µs→ns）</td></tr>
+    <tr><td><code>latency</code></td><td>end − start</td><td>完整一次：inputs_set + run + get + hash + release</td></tr>
+    <tr><td>inputs_set</td><td>没有直接打印</td><td>可用 <code>--trace</code> 的 <code>submitted − start</code> 精确得到</td></tr>
+  </table>
+  <div class="note ok"><b>run ≈ npu（27792.1 vs 27783.8 µs，差 8 µs）</b>：说明 <code>rknn_run</code> 期间几乎全是 NPU 在算，提交和唤醒开销很小。</div>
+</section>
+
+<section id="dataflow">
+  <h2><span class="no">2</span>数据流：谁在做格式转换？</h2>
+  <p>格式转换主要是<b>运行时在 CPU 上用软件做的</b>，不是 NPU 硬件顺手转的。<code>rknn_run</code> 期间 NPU 只认自己的原生格式。</p>
+  <div class="df">
+    <div class="box"><b>你的 buffer</b>FP16 · NHWC<br>[1,640,640,3]</div>
+    <div class="op"><div class="a">→</div>inputs_set<br><span style="color:var(--orange)">CPU</span></div>
+    <div class="box npu"><b>NPU 原生输入</b>原生排布</div>
+    <div class="op"><div class="a">→</div>rknn_run<br><span style="color:var(--accent)">NPU</span></div>
+    <div class="box npu"><b>NPU 原生输出</b>NC1HWC2 · FP16</div>
+    <div class="op"><div class="a">→</div>outputs_get<br><span style="color:var(--orange)">CPU</span></div>
+    <div class="box"><b>你拿到的输出</b>NCHW [1,65,H,W]</div>
+  </div>
+  <div class="grid g3">
+    <div class="card"><h4 style="color:var(--orange)">inputs_set · CPU</h4>类型转换 + NHWC→原生排布 + 拷贝到 NPU 可访问内存</div>
+    <div class="card"><h4 style="color:var(--accent)">run · NPU</h4>硬件计算，只读写原生格式</div>
+    <div class="card"><h4 style="color:var(--green)">outputs_get · CPU</h4>原生排布→NCHW，去掉通道填充；<code>want_float=1</code> 时再加 FP16→FP32</div>
+  </div>
+  <p class="muted">拿到输出后还有第二层处理：应用自己的后处理（YOLO 解码、NMS）。bench 这里只算了 hash。</p>
+  <div class="note">这几次转换都<b>不丢精度</b>：FP16 换排布还是 FP16，FP16→FP32 也是精确的。</div>
+</section>
+
+<section id="tensor">
+  <h2><span class="no">3</span>模型张量属性</h2>
+  <p>这些值<b>不是 bench 的参数</b>，是模型转换时写进 <code>.rknn</code> 的属性，程序用 <code>rknn_query</code> 读出来打印。</p>
+<pre><code>tensor input index=0 name=images dims=[1, 640, 640, 3] size=2457600 type=1 fmt=1 qnt=2 zp=0 scale=1
+tensor output index=0 name=/model.22/Concat_output_0 dims=[1, 65, 20, 20] size=52000 type=1 fmt=0 qnt=2 zp=0 scale=1
+tensor output index=1 name=/model.22/Concat_1_output_0 dims=[1, 65, 40, 40] size=208000 type=1 fmt=0 qnt=2 zp=0 scale=1
+tensor output index=2 name=/model.22/Concat_2_output_0 dims=[1, 65, 160, 160] size=3328000 type=1 fmt=0 qnt=2 zp=0 scale=1</code></pre>
+  <table>
+    <tr><th>字段</th><th>本次值</th><th>含义</th><th>来源</th></tr>
+    <tr><td><code>index</code></td><td>输入 0；输出 0、1、2</td><td>张量序号，喂数据、取结果按它对应</td><td>模型结构</td></tr>
+    <tr><td><code>name</code></td><td>images、/model.22/Concat_*</td><td>原始网络里的名字；model.22 是 YOLOv8 的 Detect 头</td><td>导出时带来</td></tr>
+    <tr><td><code>dims</code></td><td>[1,640,640,3]、[1,65,H,W]</td><td>张量形状，运行时不能改</td><td>模型参数</td></tr>
+    <tr><td><code>size</code></td><td>输入 2 457 600；输出 52 000 / 208 000 / 3 328 000</td><td>字节数 = 元素数 × 每元素字节，例如 640×640×3×2、65×20×20×2</td><td>由 dims + type 推出</td></tr>
+    <tr><td><code>type</code></td><td>1 = FP16（输入、输出都是）</td><td>0=FP32 1=FP16 2=INT8 3=UINT8 …</td><td>模型转换参数</td></tr>
+    <tr><td><code>fmt</code></td><td>输入 1 = NHWC；输出 0 = NCHW</td><td>0=NCHW 1=NHWC 2=NC1HWC2</td><td>模型 + 运行时</td></tr>
+    <tr><td><code>qnt</code></td><td>2</td><td>量化方式，2 = 非对称仿射（AFFINE_ASYMMETRIC）</td><td>模型转换参数</td></tr>
+    <tr><td><code>zp / scale</code></td><td>0 / 1</td><td>实际值 = (原始值 − zp) × scale。这里 zp=0、scale=1，换算后数值不变；张量本身是 FP16，不是 INT8 量化数据，所以这组参数实际上不起作用（推测是转换工具填的默认值）</td><td>模型转换参数</td></tr>
+  </table>
+  <div class="grid g3">
+    <div class="card"><h4>输出头 20×20</h4>stride 32，大目标<br><span class="muted">65×20×20×2 = 52 000 B（与实测 size 一致）</span></div>
+    <div class="card"><h4>输出头 40×40</h4>stride 16，中目标<br><span class="muted">65×40×40×2 = 208 000 B（与实测 size 一致）</span></div>
+    <div class="card"><h4>输出头 160×160</h4>stride 4，小目标（标准 YOLOv8 是 80×80）<br><span class="muted">65×160×160×2 = 3 328 000 B（与实测 size 一致）</span></div>
+  </div>
+  <p class="muted">65 个通道对应 64（DFL 回归 4×16）+ 1 类（网球）——这是按 YOLOv8 结构推断的，未查看模型本身。160×160 头占输出总量的约 93%，是 outputs_get 慢的主要原因。</p>
+</section>
+
+<section id="layout">
+  <h2><span class="no">4</span>NC1HWC2 是什么</h2>
+  <p><b>只切通道维 C</b>，H×W 不切。每队装 <b>C2</b> 个通道（硬件固定宽度），一共排 <b>C1 = ceil(C / C2)</b> 队，不够的补 0。</p>
+  <div class="card">
+    <div class="lbl">例：C=4，C2=2，两个像素 p0、p1</div>
+    <div class="lbl">NCHW（每个通道一整张平面）</div>
+    <div class="cells"><div class="cell c0">c0p0</div><div class="cell c0">c0p1</div><div class="gap"></div><div class="cell c1">c1p0</div><div class="cell c1">c1p1</div><div class="gap"></div><div class="cell c2">c2p0</div><div class="cell c2">c2p1</div><div class="gap"></div><div class="cell c3">c3p0</div><div class="cell c3">c3p1</div></div>
+    <div class="lbl">NHWC（每个像素的所有通道挨着）</div>
+    <div class="cells"><div class="cell c0">c0p0</div><div class="cell c1">c1p0</div><div class="cell c2">c2p0</div><div class="cell c3">c3p0</div><div class="gap"></div><div class="cell c0">c0p1</div><div class="cell c1">c1p1</div><div class="cell c2">c2p1</div><div class="cell c3">c3p1</div></div>
+    <div class="lbl">NC1HWC2（C1=2 队，队内是"小 NHWC"）</div>
+    <div class="cells"><div class="cell c0">c0p0</div><div class="cell c1">c1p0</div><div class="cell c0">c0p1</div><div class="cell c1">c1p1</div><div class="gap"></div><div class="cell c2">c2p0</div><div class="cell c3">c3p0</div><div class="cell c2">c2p1</div><div class="cell c3">c3p1</div></div>
+    <div class="lbl">C=3 时（假设 C2=8）：只排 1 队，每个像素 3 个真实通道 + 5 个 0</div>
+    <div class="cells"><div class="cell c0">R</div><div class="cell c1">G</div><div class="cell c2">B</div><div class="cell pad">0</div><div class="cell pad">0</div><div class="cell pad">0</div><div class="cell pad">0</div><div class="cell pad">0</div></div>
+  </div>
+  <div class="grid g2" style="margin-top:14px">
+    <div class="card"><h4>为什么 NPU 喜欢它</h4>一队 C2 个通道在内存里连续，一次突发读取正好喂满一组乘加单元。</div>
+    <div class="card"><h4>对本模型的影响</h4>输出 C=65 不是 C2 的整数倍要补齐；outputs_get 要逐元素拆回 NCHW 并去掉填充，比 memcpy 慢得多。3 通道输入一般直接用 NHWC。</div>
+  </div>
+  <p class="muted">C2 的具体值（常说 FP16=8、INT8=16）未在 RK3576 上核实，可用 <code>RKNN_QUERY_NATIVE_INPUT_ATTR / NATIVE_OUTPUT_ATTR</code> 查询 dims 最后一维确认。</p>
+</section>
+
+<section id="typefmt">
+  <h2><span class="no">5</span>rknn_input 的 type / fmt 影响什么</h2>
+  <p>它们只是告诉运行时"我给你的 buffer 是什么类型、什么排布"。NPU 最终算的始终是模型定死的格式。</p>
+  <table>
+    <tr><th>影响对象</th><th>是否影响</th><th>说明</th></tr>
+    <tr><td>NPU 计算时间（run / npu）</td><td>❌ 不影响</td><td>NPU 始终算模型内部格式</td></tr>
+    <tr><td>inputs_set 时间（≈38.3 ms）</td><td>✅ <b>影响，关键所在</b></td><td>数据量不同（UINT8 1.2 MB / FP16 2.4 MB / FP32 4.9 MB），转换步骤也不同；哪条路径最快需实测</td></tr>
+    <tr><td>输入精度</td><td>有一点，上限由模型决定</td><td>模型是 FP16，喂什么最后都变 FP16；UINT8 图像 0–255 在 FP16 中可精确表示</td></tr>
+    <tr><td>输出精度</td><td>❌ 不影响</td><td>由模型输出类型和 <code>want_float</code> 决定；<code>want_float=1</code> 只是展开成 FP32，不会更准，还更慢</td></tr>
+  </table>
+  <div class="note bad"><b>两个坑：</b>① <code>type/fmt/size</code> 必须和 buffer 实际内容一致，填错不报错，只会出乱数；② <code>pass_through=1</code> 时这两个字段不起作用，必须直接喂 NPU 原生格式。改了输入类型后 hash 会变，旧的 <code>--expect</code> 不能再用。</div>
+</section>
+
+<section id="warmup">
+  <h2><span class="no">6</span>为什么要 warm-up</h2>
+<pre><code>for _ in 0..args.warmup {          // 默认 5 次
+    rt.infer(ctx, &amp;mut inputs, &amp;mut outputs)?;   // 结果丢弃，不进 samples
+}</code></pre>
+  <div class="grid g3">
+    <div class="card"><h4>运行时懒初始化</h4>第一次 run 才分配内部缓冲、建立 IOMMU 映射</div>
+    <div class="card"><h4>CPU 侧是冷的</h4>输出 buffer 首次访问触发缺页，Cache / TLB 未命中</div>
+    <div class="card"><h4>调频未升上来</h4>NPU / CPU / DDR 频率需要负载后才升高</div>
+  </div>
+  <p>不 warm-up 时第一个样本明显偏慢：p50 影响不大，但均值、p95、max 和 throughput 会被拉偏。我们要测的是<b>稳态性能</b>。</p>
+  <p class="muted">细节：warm-up 中任一次失败程序直接退出；并发模式下 A、B 的 warm-up 没有同步。用 <code>--warmup 0 --trace</code> 可直观看到前几次的额外开销。</p>
+</section>
+
+<section id="report">
+  <h2><span class="no">7</span>输出字段解读</h2>
+<pre><code>label=&lt;L&gt; core=&lt;mask&gt; core_status=&lt;rc&gt;
+runs=50 throughput=&lt;x.x&gt;/s
+latency_us p50=&lt;…&gt; p95=&lt;…&gt; max=&lt;…&gt;
+calls_us run=&lt;…&gt; get=&lt;…&gt; npu=&lt;…&gt;
+busy_returns=&lt;n&gt; drift=&lt;n&gt; input_hash=&lt;16hex&gt; output_hash=&lt;16hex&gt; match=&lt;yes|no|n/a&gt;</code></pre>
+  <table>
+    <tr><th>字段</th><th>含义</th></tr>
+    <tr><td><code>core</code></td><td>打印的是<b>掩码</b>，不是核号。<code>core_mask()</code> 映射：auto→0，"0"→1（核0），"1"→2（核1），"0+1"→3，all→0xffff。所以 <code>--core 0</code> 会打印 <code>core=1</code>。</td></tr>
+    <tr><td><code>core_status</code></td><td><code>rknn_set_core_mask</code> 返回值，0 = 运行时接受了这个掩码；不能证明推理一定跑在该核上。失败时程序也不退出。</td></tr>
+    <tr><td><code>throughput</code></td><td>成功次数 ÷ (最后一次 end − 第一次 start)，次/秒。是<b>整段墙钟的平均速率</b>，包含两次推理之间的开销（查 PERF_RUN、trace 打印），略低于 1/平均 latency。</td></tr>
+    <tr><td><code>p50 / p95 / max</code></td><td>最近秩法：升序后取第 <code>ceil(rank×n)</code> 个。n=50 时 p50 = 第 25 小，p95 = 第 48 小；本次 n=20，p50 = 第 10 小，p95 = 第 19 小。单位 µs。</td></tr>
+    <tr><td><code>run / get / npu</code></td><td>见第 1 节时间线，均为平均值，单位 µs。</td></tr>
+    <tr><td><code>busy_returns</code></td><td><code>rknn_run</code> 返回非 0 的次数（驱动没接受提交），这些样本不计入 latency。</td></tr>
+    <tr><td><code>drift</code></td><td>与第一次成功结果 hash 不同的次数。固定输入下应为 0，非 0 说明输出不稳定。</td></tr>
+    <tr><td><code>input_hash / output_hash</code></td><td>对输入 / 第一次成功的全部输出字节做 FNV-1a。</td></tr>
+    <tr><td><code>match</code></td><td>和 <code>--expect</code> 比较：<b>yes</b> 一致；<b>no</b> 不一致或没有成功样本；<b>n/a</b> 没传 <code>--expect</code>（单跑时就是这样）。</td></tr>
+  </table>
+</section>
+
+<section id="concurrent">
+  <h2><span class="no">8</span>并发测试：run.sh</h2>
+<pre><code>./run.sh &lt;modelA&gt; &lt;modelB&gt;          # RUNS=50  CORE_A=0  CORE_B=1
+
+1. A 单跑  --core $CORE_A  → a-single.txt
+2. B 单跑  --core $CORE_B  → b-single.txt
+3. A、B 同时后台跑，各自 --expect 单跑时的 output_hash，并 --trace
+4. wait 两个进程，cat 四份结果</code></pre>
+  <p class="muted">tennis-rk3576 单跑得到的 <code>output_hash=2f227555d0242bc6</code> 就是并发时 A 的 <code>--expect</code> 基准（输入相同、runtime 相同的前提下）。</p>
+  <div class="grid g3">
+    <div class="card"><h4>看性能</h4>并发 vs 单跑的 latency / throughput：两核分开时理想情况应接近单跑</div>
+    <div class="card"><h4>看正确性</h4><code>match=yes</code>、<code>drift=0</code>：并发不会让结果出错</div>
+    <div class="card"><h4>看调度</h4><code>--trace</code> 的 submitted/done 时间戳共用 CLOCK_MONOTONIC，可画出 A、B 是否真的重叠</div>
+  </div>
+  <div class="note">按当前 <code>core_mask()</code>，<code>CORE_A=0</code> → 掩码 1（核0），<code>CORE_B=1</code> → 掩码 2（核1），A、B 确实分在两个核上。<code>core_status=0</code> 只说明掩码被接受，是否真的分核需结合 trace 的重叠情况判断。</div>
+</section>
+
+</main>
+<footer>rknn-bench · apps/starry/rk3576-rknn-performance · RKNN 枚举值按 rknn_api.h 通用定义，未逐一对照本地头文件</footer>
+</body>
+</html>
