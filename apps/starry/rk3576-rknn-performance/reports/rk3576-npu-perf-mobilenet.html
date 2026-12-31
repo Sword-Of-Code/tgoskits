@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RK3576 NPU 推理性能测试（mobilenet_v1）</title>
+<style>
+  :root{
+    --bg:#0f1420; --panel:#161d2d; --panel2:#1c2538; --line:#2a3550;
+    --text:#e6ebf5; --muted:#9aa6bf; --accent:#4f9dff; --green:#3ccf91;
+    --orange:#ffad42; --purple:#b48cff; --red:#ff6b7a; --cyan:#3fd0e0;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font:16px/1.65 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  nav{position:sticky;top:0;z-index:9;background:rgba(15,20,32,.92);backdrop-filter:blur(6px);
+    border-bottom:1px solid var(--line);display:flex;gap:4px;flex-wrap:wrap;padding:8px 20px}
+  nav a{color:var(--muted);text-decoration:none;font-size:13px;padding:4px 10px;border-radius:6px}
+  nav a:hover{background:var(--panel2);color:var(--text)}
+  main{max-width:1120px;margin:0 auto;padding:0 24px 80px}
+  section{padding:56px 0 8px;border-bottom:1px dashed var(--line)}
+  section:last-child{border-bottom:none}
+  h1{font-size:38px;margin:0 0 8px;letter-spacing:.5px}
+  h2{font-size:26px;margin:0 0 18px;display:flex;align-items:center;gap:12px}
+  h2 .no{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:9px;
+    background:var(--accent);color:#fff;font-size:17px}
+  h3{font-size:18px;margin:26px 0 10px;color:var(--cyan)}
+  p{margin:8px 0}
+  .muted{color:var(--muted)}
+  code,.mono{font-family:"JetBrains Mono","Cascadia Code",Consolas,monospace;font-size:.92em}
+  code{background:var(--panel2);padding:1px 6px;border-radius:4px;color:#ffd58a}
+  pre{background:#0a0e17;border:1px solid var(--line);border-radius:10px;padding:14px 16px;
+    overflow:auto;font-size:13.5px;line-height:1.55;margin:10px 0}
+  pre code{background:none;padding:0;color:#cfe1ff}
+  .hero{padding:64px 0 36px}
+  .tags{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+  .tag{border:1px solid var(--line);background:var(--panel);padding:4px 12px;border-radius:99px;font-size:13px;color:var(--muted)}
+  .grid{display:grid;gap:16px}
+  .g2{grid-template-columns:repeat(2,1fr)} .g3{grid-template-columns:repeat(3,1fr)} .g4{grid-template-columns:repeat(4,1fr)}
+  @media(max-width:860px){.g2,.g3,.g4{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+  .card h4{margin:0 0 6px;font-size:15px}
+  .kpi{text-align:center}
+  .kpi .v{font-size:30px;font-weight:700}
+  .kpi .l{font-size:13px;color:var(--muted)}
+  .kpi .s{font-size:12px;color:var(--muted);margin-top:2px}
+  table{width:100%;border-collapse:collapse;margin:10px 0;font-size:14.5px}
+  th,td{border-bottom:1px solid var(--line);padding:9px 10px;text-align:left;vertical-align:top}
+  th{background:var(--panel2);color:var(--muted);font-weight:600;font-size:13px}
+  tr:hover td{background:rgba(79,157,255,.05)}
+  .note{border-left:4px solid var(--orange);background:rgba(255,173,66,.08);padding:10px 14px;border-radius:0 8px 8px 0;margin:12px 0;font-size:14.5px}
+  .ok{border-left-color:var(--green);background:rgba(60,207,145,.08)}
+  .bad{border-left-color:var(--red);background:rgba(255,107,122,.08)}
+  .pill{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;margin-left:4px;vertical-align:middle}
+  .p-real{background:rgba(60,207,145,.18);color:var(--green)}
+  .p-est{background:rgba(255,173,66,.18);color:var(--orange)}
+  /* flow */
+  .flow{display:flex;flex-direction:column;gap:0;align-items:stretch}
+  .step{display:grid;grid-template-columns:200px 1fr;gap:14px;align-items:start;background:var(--panel);
+    border:1px solid var(--line);border-radius:10px;padding:12px 16px}
+  .step .fn{font-family:Consolas,monospace;color:var(--accent);font-weight:600}
+  .arrow{text-align:center;color:var(--muted);font-size:18px;line-height:22px}
+  .step.loop{border-color:var(--purple);background:rgba(180,140,255,.07)}
+  .step.loop .fn{color:var(--purple)}
+  @media(max-width:860px){.step{grid-template-columns:1fr}}
+  /* timeline */
+  .tl{margin:22px 0 8px}
+  .bar{display:flex;height:58px;border-radius:10px;overflow:hidden;border:1px solid var(--line)}
+  .seg{display:flex;flex-direction:column;justify-content:center;align-items:center;color:#0b0f18;font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden}
+  .seg small{font-weight:500;font-size:12px}
+  .s-in{background:var(--orange)} .s-run{background:var(--accent)} .s-get{background:var(--green)}
+  .ticks{display:flex;font-family:Consolas,monospace;font-size:12px;color:var(--muted);margin-top:6px}
+  .ticks span{flex:0 0 auto}
+  .brace{margin-top:10px;border:2px solid var(--purple);border-top:none;height:14px;border-radius:0 0 10px 10px}
+  .brace-l{text-align:center;color:var(--purple);font-size:13px;margin-top:4px}
+  /* dataflow */
+  .df{display:grid;grid-template-columns:repeat(7,auto);align-items:center;gap:8px;justify-content:center;margin:16px 0}
+  .df .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;text-align:center;font-size:13.5px;min-width:120px}
+  .df .box b{display:block;font-size:14px}
+  .df .op{text-align:center;font-size:12px;color:var(--muted)}
+  .df .op .a{font-size:20px;color:var(--text)}
+  .cpu{border-color:var(--orange)!important} .npu{border-color:var(--accent)!important}
+  @media(max-width:960px){.df{grid-template-columns:1fr}}
+  /* layout demo */
+  .cells{display:flex;flex-wrap:wrap;gap:3px;margin:6px 0 2px}
+  .cell{width:46px;height:30px;border-radius:4px;display:grid;place-items:center;font-family:Consolas,monospace;font-size:11.5px;color:#0b0f18;font-weight:700}
+  .c0{background:#ff8a8a}.c1{background:#8ad18a}.c2{background:#8ab6ff}.c3{background:#ffd27a}.pad{background:#3a4560;color:#9aa6bf}
+  .gap{width:14px}
+  .lbl{font-family:Consolas,monospace;font-size:13px;color:var(--muted);margin-top:10px}
+  footer{max-width:1120px;margin:0 auto;padding:20px 24px 50px;color:var(--muted);font-size:13px}
+  a{color:var(--accent)}
+  .xlink{margin-top:18px;font-size:15px}
+</style>
+</head>
+<body>
+<nav>
+  <a href="#overview">概览</a><a href="#flow">程序流程</a><a href="#result">实测结果</a><a href="#next">结论</a>
+  <a href="rk3576-npu-test-process.html">→ 推理测试过程</a>
+  <a href="rk3576-npu-perf-tennis.html">→ tennis-rk3576 性能</a>
+</nav>
+<main>
+
+<section class="hero" id="overview">
+  <h1>RK3576 NPU 推理性能测试（mobilenet_v1）</h1>
+  <p class="muted" style="font-size:18px">StarryOS 上运行 <code>rknn-bench</code>：一次推理的时间都花在哪里？</p>
+  <div class="tags">
+    <span class="tag">板卡：Radxa ROCK 4D（RK3576）</span>
+    <span class="tag">系统：StarryOS（U-Boot 串口启动）</span>
+    <span class="tag">运行时：librknnrt.so api 2.3.2（429f97ae6b@2025-04-09）· driver 0.9.8</span>
+    <span class="tag">模型：mobilenet_v1.rknn（MobileNet V1，输入 INT8，输出 FP16）</span>
+    <span class="tag">参数：--core 1（掩码 2 = 核1）· warmup 5 · runs 20</span>
+    <span class="tag">程序：apps/starry/rk3576-rknn-performance/bench/src/main.rs</span>
+  </div>
+  <div class="grid g4" style="margin-top:28px">
+    <div class="card kpi"><div class="v" style="color:var(--purple)">4.81 ms</div><div class="l">端到端延迟 p50</div><div class="s">start → end</div></div>
+    <div class="card kpi"><div class="v" style="color:var(--purple)">4.82 ms</div><div class="l">p95 / max 4.83 ms</div><div class="s">抖动 &lt; 0.02 ms</div></div>
+    <div class="card kpi"><div class="v" style="color:var(--cyan)">207.9 次/s</div><div class="l">吞吐 throughput</div><div class="s">单进程、单核</div></div>
+    <div class="card kpi"><div class="v" style="color:var(--green)">0 / 0</div><div class="l">busy_returns / drift</div><div class="s">无失败、输出稳定</div></div>
+  </div>
+  <div class="grid g4" style="margin-top:16px">
+    <div class="card kpi"><div class="v" style="color:var(--accent)">2.54 ms</div><div class="l">NPU 计算（run / npu）</div><div class="s">占约 53%</div></div>
+    <div class="card kpi"><div class="v" style="color:var(--orange)">≈ 2.21 ms</div><div class="l">inputs_set（CPU 转换）</div><div class="s">推算：p50 − run − get</div></div>
+    <div class="card kpi"><div class="v" style="color:var(--green)">50.3 µs</div><div class="l">outputs_get + hash + release</div><div class="s">输出只有 2 002 字节</div></div>
+    <div class="card kpi"><div class="v" style="color:var(--muted)">3.1 µs</div><div class="l">run − npu</div><div class="s">提交/唤醒开销</div></div>
+  </div>
+  <div class="note"><b>一句话结论：</b>NPU 真正计算约 2.5 ms，占一半多一点；另有约 2.2 ms（约 46%）是 CPU 在做输入的格式转换和拷贝。输出只有 2 KB，几乎不花时间。想提速，重点在输入路径。</div>
+  <p class="xlink">推理过程、数据流和每个输出字段的含义，见另一页：<a href="rk3576-npu-test-process.html">RK3576 NPU 推理测试过程 →</a></p>
+</section>
+
+<section id="flow">
+  <h2><span class="no">1</span>程序整体流程</h2>
+  <p>整个程序不依赖任何 crate，用 <code>dlopen</code>/<code>dlsym</code> 在运行时加载 <code>librknnrt.so</code>，直接调用 RKNN C API。</p>
+  <div class="flow">
+    <div class="step"><div class="fn">parse_args()</div><div>解析命令行：<code>&lt;model.rknn&gt; [--lib P] [--runs N=50] [--warmup N=5] [--core C=auto] [--expect H] [--label L] [--trace]</code>。<code>--lib</code> 默认取环境变量 <code>RKNN_RUNTIME_LIB</code>，否则 <code>librknnrt.so</code>。</div></div>
+    <div class="arrow">↓</div>
+    <div class="step"><div class="fn">Runtime::load()</div><div><code>dlopen</code> 运行时库，解析 8 个入口：<code>rknn_init / set_core_mask / query / inputs_set / run / outputs_get / outputs_release / destroy</code>。</div></div>
+    <div class="arrow">↓</div>
+    <div class="step"><div class="fn">rknn_init()</div><div>传模型路径（size=0 表示传的是路径），得到 <code>ctx</code>。</div></div>
+    <div class="arrow">↓</div>
+    <div class="step"><div class="fn">measure() 准备阶段</div><div>
+      ① 查询 SDK 版本并打印 <code>sdk api=… driver=…</code><br>
+      ② <code>rknn_set_core_mask(ctx, core)</code>，返回值记为 <code>core_status</code>（失败也不退出）<br>
+      ③ 查询输入/输出个数，逐个 <code>tensor()</code> 查询属性并打印 <code>tensor input/output …</code><br>
+      ④ 每个输入填固定字节序列 <code>(i×131+7) as u8</code>，<code>type/fmt</code> 直接照抄模型查询结果；输出 <code>want_float=0</code>、不预分配<br>
+      ⑤ 对输入算 FNV-1a 得到 <code>input_hash</code>
+    </div></div>
+    <div class="arrow">↓</div>
+    <div class="step loop"><div class="fn">warm-up × 5</div><div>完整跑 <code>infer()</code>，结果全部丢弃，不计入统计。</div></div>
+    <div class="arrow">↓</div>
+    <div class="step loop"><div class="fn">正式采样 × N</div><div>每次 <code>infer()</code> 返回一个 <code>Sample{start, submitted, done, end, npu, hash, error}</code>；带 <code>--trace</code> 时逐行打印。默认 50 次，本次 <code>--runs 20</code>。</div></div>
+    <div class="arrow">↓</div>
+    <div class="step"><div class="fn">report()</div><div>统计并打印 5 行结果：<code>label/core</code>、<code>throughput</code>、<code>latency_us</code>、<code>calls_us</code>、<code>hash/match</code>。</div></div>
+    <div class="arrow">↓</div>
+    <div class="step"><div class="fn">rknn_destroy()</div><div>无论成功失败都会释放 ctx。</div></div>
+  </div>
+</section>
+
+<section id="result">
+  <h2><span class="no">2</span>实测结果（mobilenet_v1.rknn，单进程，核1）</h2>
+  <h3>板上原始输出</h3>
+  <pre><code>sdk api=2.3.2 (429f97ae6b@2025-04-09T09:09:27) driver=0.9.8
+tensor input index=0 name=input dims=[1, 224, 224, 3] size=150528 type=2 fmt=1 qnt=2 zp=0 scale=0.0078125
+tensor output index=0 name=MobilenetV1/Predictions/Reshape_1 dims=[1, 1001] size=2002 type=1 fmt=3 qnt=2 zp=0 scale=1
+label=mobilenet_v1.rknn core=2 core_status=0
+runs=20 throughput=207.9/s
+latency_us p50=4806.8 p95=4821.0 max=4826.4
+calls_us run=2542.8 get=50.3 npu=2539.7
+busy_returns=0 drift=0 input_hash=89f95f8aa78ffb25 output_hash=ac410e28bcfe049c match=n/a</code></pre>
+  <p><span class="pill p-real">实测</span> 来自板上输出　<span class="pill p-est">推算</span> 由实测值计算得到</p>
+  <table>
+    <tr><th>指标</th><th>值</th><th>来源</th><th>解读</th></tr>
+    <tr><td>sdk</td><td>api 2.3.2 · driver 0.9.8</td><td><span class="pill p-real">实测</span></td><td>运行时库与内核 NPU 驱动版本</td></tr>
+    <tr><td>core / core_status</td><td>2 / 0</td><td><span class="pill p-real">实测</span></td><td>打印的是掩码：2 = 核1（对应 <code>--core 1</code>）；0 表示运行时接受了掩码</td></tr>
+    <tr><td>runs</td><td>20</td><td><span class="pill p-real">实测</span></td><td>正式采样次数（另有 5 次 warm-up 不计入）</td></tr>
+    <tr><td>throughput</td><td>207.9 次/s</td><td><span class="pill p-real">实测</span></td><td>20 次 ÷ 整段墙钟时间</td></tr>
+    <tr><td>latency p50</td><td>4 806.8 µs</td><td><span class="pill p-real">实测</span></td><td>完整一次推理的中位数</td></tr>
+    <tr><td>latency p95</td><td>4 821.0 µs</td><td><span class="pill p-real">实测</span></td><td>n=20 时取第 19 小</td></tr>
+    <tr><td>latency max</td><td>4 826.4 µs</td><td><span class="pill p-real">实测</span></td><td>最慢一次只比 p50 多 0.02 ms</td></tr>
+    <tr><td>run</td><td>2 542.8 µs</td><td><span class="pill p-real">实测</span></td><td><code>rknn_run</code> 阻塞调用的墙钟时间</td></tr>
+    <tr><td>npu</td><td>2 539.7 µs</td><td><span class="pill p-real">实测</span></td><td>驱动报告的 NPU 运行时间，与 run 只差 3.1 µs</td></tr>
+    <tr><td>get</td><td>50.3 µs</td><td><span class="pill p-real">实测</span></td><td>outputs_get + hash + release</td></tr>
+    <tr><td>busy_returns / drift</td><td>0 / 0</td><td><span class="pill p-real">实测</span></td><td>没有提交失败；20 次输出 hash 完全一致</td></tr>
+    <tr><td>input_hash</td><td><code>89f95f8aa78ffb25</code></td><td><span class="pill p-real">实测</span></td><td>固定输入的指纹</td></tr>
+    <tr><td>output_hash</td><td><code>ac410e28bcfe049c</code></td><td><span class="pill p-real">实测</span></td><td>可作为并发测试的 <code>--expect</code> 基准</td></tr>
+    <tr><td>match</td><td>n/a</td><td><span class="pill p-real">实测</span></td><td>单跑没传 <code>--expect</code></td></tr>
+    <tr><td>inputs_set</td><td>≈ 2.21 ms</td><td><span class="pill p-est">推算</span></td><td>4.807 − 2.543 − 0.050</td></tr>
+    <tr><td>1 / p50</td><td>≈ 208.0 次/s</td><td><span class="pill p-est">推算</span></td><td>与实测 207.9 吻合：两次推理之间的额外开销很小</td></tr>
+  </table>
+  <h3>耗时占比（以 p50 = 4.81 ms 为 100%）</h3>
+  <div class="bar" style="height:44px">
+    <div class="seg s-in"  style="flex:2.21">CPU 输入 46%</div>
+    <div class="seg s-run" style="flex:2.54">NPU 53%</div>
+    <div class="seg s-get" style="flex:0.05"></div>
+  </div>
+  <p class="muted" style="font-size:13.5px;margin-top:6px">绿色段是 outputs_get + hash + release，只占约 1%，太窄没有标注。</p>
+  <div class="grid g3" style="margin-top:16px">
+    <div class="card"><h4>延迟非常稳定</h4>p95 − p50 = 14.2 µs，max − p50 = 19.6 µs，抖动约 0.4%。</div>
+    <div class="card"><h4>NPU 侧几乎没有额外开销</h4>run 与 npu 只差 3.1 µs，<code>rknn_run</code> 期间基本全是 NPU 在算。</div>
+    <div class="card"><h4>结果确定</h4><code>drift=0</code>、<code>busy_returns=0</code>：同一输入 20 次输出逐字节一致。</div>
+  </div>
+  <p class="muted" style="margin-top:8px">注：run/get 是全部样本均值，p50 是中位数，三者相加只能近似对上；用 <code>--trace</code> 可以拿到每次的精确拆分。本次只有 20 个样本，p95 实际上就是第二慢的那次。</p>
+  <h3>与 tennis-rk3576 对比（同为单进程、各自绑定一个核）</h3>
+  <table>
+    <tr><th>项目</th><th>mobilenet_v1.rknn（核1）</th><th>tennis-rk3576.rknn（核0）</th></tr>
+    <tr><td>输入</td><td>224×224×3，INT8，150 528 字节</td><td>640×640×3，FLOAT16，2 457 600 字节</td></tr>
+    <tr><td>输出</td><td>1 个张量，2 002 字节</td><td>3 个张量，共 3 588 000 字节</td></tr>
+    <tr><td>latency p50</td><td>4 806.8 µs</td><td>86 066.5 µs</td></tr>
+    <tr><td>npu（NPU 计算）</td><td>2 539.7 µs（约 53%）</td><td>27 783.8 µs（约 32%）</td></tr>
+    <tr><td>inputs_set <span class="pill p-est">推算</span></td><td>≈ 2.21 ms</td><td>≈ 38.3 ms</td></tr>
+    <tr><td>get</td><td>50.3 µs（约 1%）</td><td>19 977.1 µs（约 23%）</td></tr>
+    <tr><td>throughput</td><td>207.9 次/s</td><td>11.6 次/s</td></tr>
+  </table>
+  <p class="muted" style="font-size:14.5px">tennis-rk3576 的数据来自 <a href="rk3576-npu-perf-tennis.html">它的性能报告</a>。两次运行的 inputs_set 折算成速率都约为 64–68 MB/s（推算），说明这段耗时与输入数据量大致成正比。输出环节则取决于输出大小：tennis 的输出有约 3.6 MB，花了约 20 ms；本模型只有 2 KB，只花了约 50 µs。</p>
+</section>
+
+<section id="next">
+  <h2><span class="no">3</span>结论与优化方向</h2>
+  <div class="grid g2">
+    <div class="card"><h4 style="color:var(--green)">结论</h4>
+      <ul style="margin:6px 0;padding-left:20px">
+        <li>NPU 计算约 2.5 ms，占端到端约 53%</li>
+        <li>约 46% 的时间在 CPU 侧的输入转换与拷贝（约 2.2 ms）</li>
+        <li>输出只有 2 002 字节，输出环节约 50 µs，可以忽略</li>
+        <li>run ≈ npu（差 3.1 µs），驱动提交开销可以忽略</li>
+        <li>延迟抖动约 0.4%，20 次输出 hash 一致</li>
+        <li>与 tennis-rk3576 对比，输入转换的耗时与输入数据量大致成正比（推算）</li>
+      </ul></div>
+    <div class="card"><h4 style="color:var(--accent)">可以尝试</h4>
+      <ul style="margin:6px 0;padding-left:20px">
+        <li>零拷贝接口 <code>rknn_create_mem / rknn_set_io_mem</code>，查原生属性后直接喂原生格式，省掉输入转换</li>
+        <li>用 <code>--trace</code> 精确拆分 inputs_set，确认它是否真是 CPU 转换</li>
+        <li>把 <code>output_hash=ac410e28bcfe049c</code> 作为 <code>--expect</code>，用于和 tennis-rk3576 同时运行时的输出核对</li>
+        <li>保持 <code>want_float=0</code></li>
+        <li>用 <code>--warmup 0</code> 观察冷启动</li>
+      </ul></div>
+  </div>
+  <div class="note">零拷贝在 RK3576 + 本模型上是否可行、能省多少，尚未在板上验证。</div>
+</section>
+
+</main>
+<footer>rknn-bench · apps/starry/rk3576-rknn-performance · RKNN 枚举值按 rknn_api.h 通用定义，未逐一对照本地头文件</footer>
+</body>
+</html>
